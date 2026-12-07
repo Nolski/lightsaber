@@ -23,6 +23,41 @@ RESTORE_HOST="${LIGHTSABER_HOST:-sickle}"
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# A yellow lightsaber powering on. Skipped when the output is not a terminal
+# that can draw it (pipes, the bare Linux console, NO_COLOR).
+ignite() {
+  [ -t 1 ] || return 0
+  case "${TERM:-dumb}" in dumb|linux) return 0 ;; esac
+  [ -z "${NO_COLOR:-}" ] || return 0
+  local yellow=$'\033[1;38;5;226m' hot=$'\033[1;38;5;230m' amber=$'\033[38;5;214m'
+  local steel=$'\033[38;5;245m' off=$'\033[0m'
+  local hilt='▐▓▒▣▒▓▓▌' blade='' cols max i colour
+  cols=$(tput cols 2>/dev/null || echo 80)
+  max=$(( cols - 18 ))
+  [ "$max" -gt 48 ] && max=48
+  [ "$max" -ge 12 ] || return 0
+  printf '\033[?25l\n'
+  # the blade extends, with a fading tip leading it
+  for (( i = 0; i < max; i += 2 )); do
+    blade+='██'
+    printf '\r  %s%s%s%s%s▓▒░%s\033[K' "$steel" "$hilt" "$yellow" "$blade" "$amber" "$off"
+    sleep 0.03
+  done
+  # it flares white-hot for a moment, then settles
+  for colour in "$hot" "$yellow" "$hot" "$yellow"; do
+    printf '\r  %s%s%s%s▌%s\033[K' "$steel" "$hilt" "$colour" "$blade" "$off"
+    sleep 0.07
+  done
+  printf '\n\n  %sL I G H T S A B E R%s\n' "$yellow" "$off"
+  printf '\033[?25h'
+}
+
+# `bootstrap.sh --ignite` only plays the animation, to see what it looks like.
+if [ "${1:-}" = "--ignite" ]; then
+  ignite
+  exit 0
+fi
+
 [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not root"
 grep -q '^ID=fedora' /etc/os-release || die "this script expects Fedora"
 
@@ -33,10 +68,13 @@ exec 3</dev/tty || die "no terminal to ask questions on"
 pwfile=""
 keepalive_pid=""
 cleanup() {
+  [ -t 1 ] && printf '\033[?25h'   # make sure the cursor is visible again
   [ -n "$keepalive_pid" ] && kill "$keepalive_pid" 2>/dev/null || true
   [ -n "$pwfile" ] && rm -f "$pwfile"
 }
 trap cleanup EXIT
+
+ignite
 
 # --- 1. the two things only you can supply --------------------------------
 say "Backup bundle"
