@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Put everything a fresh machine needs to reach the Backblaze backup on the
+# clipboard as ONE line, for pasting into a 1Password item.
+# Prints only a confirmation, never the secret.
+set -euo pipefail
+env_file="$HOME/.config/restic/b2.env"
+pw_file="$HOME/.config/restic/password"
+bundle=$(
+  {
+    grep -E '^(RESTIC_REPOSITORY|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY)=' "$env_file"
+    printf 'RESTIC_PASSWORD=%s\n' "$(cat "$pw_file")"
+  } | base64 -w0
+)
+# sanity check: decodes back to four settings
+[ "$(printf '%s' "$bundle" | base64 -d | grep -c '=')" -eq 4 ] || { echo "bundle did not build correctly" >&2; exit 1; }
+printf '%s' "$bundle" | wl-copy
+echo "Copied a ${#bundle}-character bundle to the clipboard. Paste it into 1Password, then clear your clipboard history."

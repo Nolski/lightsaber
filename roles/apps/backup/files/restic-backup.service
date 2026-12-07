@@ -1,0 +1,12 @@
+[Unit]
+Description=restic backup of home to Backblaze B2
+Documentation=https://restic.readthedocs.io/
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/restic/b2.env
+Environment=RESTIC_PROGRESS_FPS=0.0167
+ExecStart=/usr/bin/restic backup %h --exclude-file=%h/.config/restic/excludes.txt --exclude-caches --one-file-system --tag scheduled
+ExecStart=/usr/bin/restic forget --tag scheduled --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+Nice=10
+IOSchedulingClass=idle

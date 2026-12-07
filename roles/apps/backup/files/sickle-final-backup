@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Run right before wiping the machine: quiet it down, archive the system
+# settings, take a final backup and verify it. Run in a normal terminal.
+#
+# User services listed in ~/.config/lightsaber/stop-before-backup (one unit per
+# line) are stopped first, so their databases are copied in a consistent state.
+set -uo pipefail
+step() { printf '\n== %s\n' "$*"; }
+stop_list="$HOME/.config/lightsaber/stop-before-backup"
+services=()
+if [ -r "$stop_list" ]; then
+  while IFS= read -r line; do
+    line="${line%%#*}"; line="${line//[[:space:]]/}"
+    [ -n "$line" ] && services+=("$line")
+  done < "$stop_list"
+fi
+browsers=(org.chromium.Chromium org.mozilla.firefox com.brave.Browser com.google.Chrome)
+
+echo "This stops your personal services (any call recording in progress is cut) and takes the final backup."
+read -r -p "Close ALL browser windows first, then press Enter (Ctrl-C to cancel). " _
+sudo -v || { echo "sudo is required" >&2; exit 1; }
+
+step "1/5 Browsers"
+for b in "${browsers[@]}"; do
+  if flatpak ps --columns=application 2>/dev/null | grep -qx "$b"; then echo "still running, stopping: $b"; flatpak kill "$b"; fi
+done
+pgrep -x firefox >/dev/null && { echo "still running, stopping: firefox"; pkill -x firefox; }
+sleep 3
+
+step "2/5 Stop personal services"
+if [ "${#services[@]}" -gt 0 ]; then
+  systemctl --user stop "${services[@]}"
+  for s in "${services[@]}"; do printf '   %-36s %s\n' "$s" "$(systemctl --user is-active "$s")"; done
+else
+  echo "   none listed in $stop_list"
+fi
+
+step "3/5 Archive system settings"
+sickle-system-archive || { echo "Archive failed. Stopping here." >&2; exit 1; }
+
+step "4/5 Final backup (this waits until it finishes)"
+systemctl --user reset-failed restic-backup.service 2>/dev/null
+started=$(date '+%F %T')
+if ! systemctl --user start restic-backup.service; then
+  echo "BACKUP FAILED. Last lines:" >&2
+  journalctl --user -u restic-backup.service --since "$started" --no-pager -o cat | grep -v '^/home/' | tail -8 >&2
+  exit 1
+fi
+restic-b2 snapshots --latest 1
+
+step "5/5 Verify the repository"
+if restic-b2 check; then
+  echo
+  echo "FINAL BACKUP OK (started $started). Safe to wipe once you have confirmed 1Password works on your phone."
+else
+  echo "CHECK FAILED. Do not wipe." >&2; exit 1
+fi
+[ "${#services[@]}" -gt 0 ] && echo "Not wiping yet? Restart services with: systemctl --user start ${services[*]}"

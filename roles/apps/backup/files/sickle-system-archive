@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Archive the hand-made system settings that live outside the home directory
+# (Wi-Fi profiles, Tailscale state, pl1-guard, sysctl, cron) into ~/system-snapshot/,
+# where the nightly restic backup picks it up. Needs sudo.
+set -uo pipefail
+umask 077
+dest="$HOME/system-snapshot"
+out="$dest/system-$(date +%F).tar.gz"
+mkdir -p "$dest"
+paths=()
+for p in etc usr/local var/spool/cron var/lib/tailscale; do
+  sudo test -e "/$p" && paths+=("$p")
+done
+sudo tar -C / -cz --exclude=usr/local/lib/node_modules --warning=no-file-changed "${paths[@]}" > "$out"
+rc=$?
+if [ "$rc" -gt 1 ]; then echo "FAILED: tar exited with $rc; archive not trustworthy: $out" >&2; exit 1; fi
+listing=$(tar -tzf "$out")
+wifi=$(grep -c '^etc/NetworkManager/system-connections/.' <<<"$listing")
+ts=$(grep -c '^var/lib/tailscale/tailscaled.state$' <<<"$listing")
+pl1=$(grep -c 'pl1-guard' <<<"$listing")
+echo "Archive: $out ($(du -h "$out" | cut -f1))"
+echo "  Wi-Fi profiles: $wifi | Tailscale state: $([ "$ts" -gt 0 ] && echo yes || echo NO) | pl1-guard files: $pl1"
+[ "$wifi" -gt 0 ] || { echo "WARNING: no Wi-Fi profiles in the archive" >&2; exit 1; }

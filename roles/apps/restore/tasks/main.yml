@@ -1,0 +1,175 @@
+---
+# Puts the home directory back from the restic backup. This overwrites files,
+# so it only runs when asked for (-e lightsaber_restore=true, which
+# bootstrap.sh passes) and only once per install.
+
+- name: check whether this install has already been restored
+  ansible.builtin.stat:
+    path: "{{ user_home_dir }}/.local/state/lightsaber/restored"
+  register: restore_marker
+
+- name: explain why the restore is being skipped
+  ansible.builtin.debug:
+    msg: >-
+      This install was already restored. Delete
+      {{ user_home_dir }}/.local/state/lightsaber/restored to run the restore again.
+  when:
+    - lightsaber_restore | bool
+    - restore_marker.stat.exists
+
+- name: restore from the backup
+  when:
+    - lightsaber_restore | bool
+    - not restore_marker.stat.exists
+  block:
+    - name: make sure the backup credentials are in place
+      ansible.builtin.stat:
+        path: "{{ user_home_dir }}/.config/restic/b2.env"
+      register: restore_credentials
+      failed_when: not restore_credentials.stat.exists
+
+    - name: create the lightsaber state directory
+      ansible.builtin.file:
+        path: "{{ user_home_dir }}/.local/state/lightsaber"
+        state: directory
+        mode: '0700'
+
+    - name: install the restore planner
+      ansible.builtin.copy:
+        src: lightsaber-restore
+        dest: "{{ user_home_dir }}/.local/bin/lightsaber-restore"
+        mode: '0755'
+
+    - name: write the restore plan
+      ansible.builtin.copy:
+        dest: "{{ user_home_dir }}/.local/state/lightsaber/restore-plan.json"
+        mode: '0600'
+        content: "{{ restore_plan | to_nice_json }}"
+      vars:
+        restore_plan:
+          home: "{{ user_home_dir }}"
+          host: "{{ restore_host }}"
+          snapshot: "{{ restore_snapshot }}"
+          restic: "{{ user_home_dir }}/.local/bin/restic-b2"
+          stage_dir: "{{ user_home_dir }}/.local/state/lightsaber/staged"
+          top_level: true
+          skip: "{{ restore_skip_paths + (restore_skip_paths_private | default([])) }}"
+          direct: "{{ restore_direct_paths + restore_direct_paths_private }}"
+          staged: "{{ restore_staged_paths + restore_staged_paths_private }}"
+
+    - name: restore data and configuration (this is the long step)
+      ansible.builtin.command: >-
+        {{ user_home_dir }}/.local/bin/lightsaber-restore
+        --plan {{ user_home_dir }}/.local/state/lightsaber/restore-plan.json --mode direct
+      changed_when: true
+
+    - name: stage desktop settings for the next boot
+      ansible.builtin.command: >-
+        {{ user_home_dir }}/.local/bin/lightsaber-restore
+        --plan {{ user_home_dir }}/.local/state/lightsaber/restore-plan.json --mode staged
+      changed_when: true
+
+    - name: install the boot-time step that applies the staged settings
+      become: true
+      block:
+        - name: create /usr/local/libexec
+          ansible.builtin.file:
+            path: /usr/local/libexec
+            state: directory
+            owner: root
+            group: root
+            mode: '0755'
+
+        - name: install the apply script
+          ansible.builtin.copy:
+            src: lightsaber-apply-staged
+            dest: /usr/local/libexec/lightsaber-apply-staged
+            owner: root
+            group: root
+            mode: '0755'
+
+        - name: install the apply service
+          ansible.builtin.template:
+            src: lightsaber-apply-staged.service.j2
+            dest: /etc/systemd/system/lightsaber-apply-staged.service
+            owner: root
+            group: root
+            mode: '0644'
+
+        - name: enable the apply service
+          ansible.builtin.systemd:
+            name: lightsaber-apply-staged.service
+            enabled: true
+            daemon_reload: true
+
+    - name: find the newest archive of system settings
+      ansible.builtin.find:
+        paths: "{{ user_home_dir }}/system-snapshot"
+        patterns: "system-*.tar.gz"
+      register: system_archives
+
+    - name: put system settings back (Wi-Fi profiles, Tailscale identity)
+      become: true
+      when: system_archives.files | length > 0
+      vars:
+        system_archive: "{{ (system_archives.files | sort(attribute='mtime') | last).path }}"
+      block:
+        - name: stop tailscale while its state is replaced
+          ansible.builtin.systemd:
+            name: tailscaled
+            state: stopped
+          when: "'var/lib/tailscale' in restore_system_paths"
+          failed_when: false
+
+        - name: extract system paths from the archive
+          ansible.builtin.command: tar -xzf {{ system_archive | quote }} -C / {{ item | quote }}
+          loop: "{{ restore_system_paths }}"
+          register: system_extract
+          changed_when: system_extract.rc == 0
+          ignore_errors: true
+
+        - name: restore SELinux labels on the extracted paths
+          ansible.builtin.command: restorecon -RF /{{ item }}
+          loop: "{{ restore_system_paths }}"
+          changed_when: false
+          failed_when: false
+
+        - name: start tailscale with the restored identity
+          ansible.builtin.systemd:
+            name: tailscaled
+            state: started
+          when: "'var/lib/tailscale' in restore_system_paths"
+          failed_when: false
+
+        - name: load the restored Wi-Fi profiles
+          ansible.builtin.command: nmcli connection reload
+          changed_when: false
+          failed_when: false
+
+    - name: make secret files readable only by their owner
+      ansible.builtin.shell: |
+        for f in {{ (secret_files + secret_files_private) | map('quote') | join(' ') }}; do
+          [ -e "$HOME/$f" ] && chmod -R go-rwx "$HOME/$f"
+        done
+        chmod 700 "$HOME/.ssh" 2>/dev/null
+        chmod 600 "$HOME"/.ssh/* 2>/dev/null
+        chmod 644 "$HOME"/.ssh/*.pub 2>/dev/null
+        true
+      changed_when: false
+
+    - name: restore SELinux labels across the home directory
+      become: true
+      ansible.builtin.command: restorecon -RF {{ user_home_dir | quote }}
+      changed_when: false
+
+    - name: pick up the restored user services
+      ansible.builtin.systemd:
+        scope: user
+        daemon_reload: true
+      failed_when: false
+
+    - name: record that the restore has run
+      ansible.builtin.copy:
+        dest: "{{ user_home_dir }}/.local/state/lightsaber/restored"
+        content: "restored from {{ restore_host }} ({{ restore_snapshot }}) on {{ ansible_date_time.iso8601 }}\n"
+        mode: '0600'

@@ -65,3 +65,5 @@
 	email = me@michael-nolan.com
 [includeIf "gitdir:~/git/jump/"]
   path = .gitconfig-jump
+[init]
+	defaultBranch = main

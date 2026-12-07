@@ -1,0 +1,11 @@
+#!/usr/bin/bash
+# Copy settings staged by lightsaber into the home directory. Runs once at
+# boot, before the login screen, so no desktop session is holding the files.
+set -euo pipefail
+stage="$HOME/.local/state/lightsaber/staged"
+src="$stage$HOME"
+[ -d "$src" ] || exit 0
+cp -a --no-preserve=context "$src/." "$HOME/"
+restorecon -RF "$HOME/.config" "$HOME/.local/share" "$HOME/.mozilla" "$HOME/.icons" "$HOME/.themes" 2>/dev/null || true
+rm -rf "$stage"
+logger -t lightsaber "staged settings applied to $HOME"

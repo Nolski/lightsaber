@@ -103,3 +103,37 @@ let g:syntastic_loc_list_height = 4
 let g:syntastic_python_checkers = ['flake8']
 let g:syntastic_python_flake8_args = "--max-line-length=88 --ignore=W503"
 let g:syntastic_rst_checkers = ['']
+
+
+
+" ===== markdown rendering =====
+" :RenderMarkdown renders the current Markdown buffer (saved or not) to formatted
+" text in a scrollable scratch split, by piping it through pandoc (-> HTML) and
+" w3m (-> text). Re-run to refresh; press q in the preview window to close it.
+function! s:RenderMarkdown() abort
+    if !executable('pandoc') || !executable('w3m')
+        echohl ErrorMsg | echom 'RenderMarkdown requires pandoc and w3m' | echohl None
+        return
+    endif
+    let l:src = join(getline(1, '$'), "\n")
+    let l:name = '__MarkdownPreview__'
+    let l:winid = bufwinid(l:name)
+    if l:winid != -1
+        call win_gotoid(l:winid)
+    else
+        execute 'vertical botright new ' . l:name
+        setlocal buftype=nofile bufhidden=hide noswapfile nobuflisted nowrap nonumber
+        nnoremap <buffer> q :close<CR>
+    endif
+    let l:cmd = 'pandoc -f markdown -t html | w3m -T text/html -dump -cols ' . (winwidth(0) - 1)
+    let l:out = systemlist(l:cmd, l:src)
+    setlocal modifiable
+    silent %delete _
+    call setline(1, l:out)
+    setlocal nomodifiable
+    normal! gg
+endfunction
+command! RenderMarkdown call s:RenderMarkdown()
+
+" In Markdown buffers, <leader>m renders the preview.
+autocmd FileType markdown nnoremap <buffer> <leader>m :RenderMarkdown<CR>

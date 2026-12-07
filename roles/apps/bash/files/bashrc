@@ -106,3 +106,12 @@ alias gitd9='git dammit9'
 
 # $1 is directory, $2 is expression
 function grap { grep -rnw $1 -e "$2"; }
+
+# Prefer Java 21 where it is installed; newer Fedora releases only carry 25.
+if [ -d /usr/lib/jvm/java-21-openjdk ]; then
+    export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+fi
+
+# bun
+export BUN_INSTALL="$HOME/.bun"
+export PATH="$BUN_INSTALL/bin:$PATH"

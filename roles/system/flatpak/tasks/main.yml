@@ -1,13 +1,19 @@
 ---
 - name: install flatpak
-  package:
+  ansible.builtin.dnf:
     name: flatpak
     state: present
 
-- name: add flathub
-  flatpak_remote:
+- name: add the Flathub remote
+  community.general.flatpak_remote:
     name: flathub
     state: present
     method: system
     flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
 
+- name: install flatpak apps
+  community.general.flatpak:
+    name: "{{ flatpak_apps }}"
+    state: present
+    method: system
+    remote: flathub

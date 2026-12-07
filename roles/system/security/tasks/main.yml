@@ -1,0 +1,42 @@
+---
+- name: install the firewall and the automatic updater
+  ansible.builtin.dnf:
+    name:
+      - firewalld
+      - dnf5-plugin-automatic
+    state: present
+
+- name: run the firewall
+  ansible.builtin.systemd:
+    name: firewalld
+    state: "{{ (in_container | bool) | ternary(omit, 'started') }}"
+    enabled: true
+
+# A wrong SELinux label on the Python interpreter stops firewalld and tuned
+# from starting, silently. That happened on this machine once; put it right.
+- name: make sure the Python interpreter has its proper SELinux label
+  ansible.builtin.command: restorecon -v {{ ansible_python.executable | realpath }}
+  register: python_label
+  changed_when: python_label.stdout | length > 0
+
+- name: configure automatic updates
+  ansible.builtin.copy:
+    dest: /etc/dnf/automatic.conf
+    content: |
+      # Managed by lightsaber.
+      [commands]
+      upgrade_type = default
+      download_updates = yes
+      apply_updates = yes
+      reboot = never
+    owner: root
+    group: root
+    mode: '0644'
+  when: automatic_updates | bool
+
+- name: schedule automatic updates
+  ansible.builtin.systemd:
+    name: dnf5-automatic.timer
+    state: started
+    enabled: true
+  when: automatic_updates | bool

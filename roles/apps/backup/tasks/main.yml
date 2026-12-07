@@ -1,0 +1,56 @@
+---
+# Nightly encrypted backup of the home directory to Backblaze B2 with restic.
+# The credentials (~/.config/restic/b2.env and password) are never in this
+# repository: bootstrap.sh writes them from the bundle kept in 1Password.
+
+- name: create the restic config directory
+  ansible.builtin.file:
+    path: "{{ user_home_dir }}/.config/restic"
+    state: directory
+    mode: '0700'
+
+- name: install the backup exclude list
+  ansible.builtin.template:
+    src: excludes.txt.j2
+    dest: "{{ user_home_dir }}/.config/restic/excludes.txt"
+    mode: '0644'
+
+- name: install the backup helper commands
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ user_home_dir }}/.local/bin/{{ item }}"
+    mode: '0755'
+  loop:
+    - restic-b2
+    - restic-bundle-to-clipboard
+    - sickle-system-archive
+    - sickle-final-backup
+
+- name: create the user systemd directory
+  ansible.builtin.file:
+    path: "{{ user_home_dir }}/.config/systemd/user"
+    state: directory
+    mode: '0755'
+
+- name: install the backup service and timer
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ user_home_dir }}/.config/systemd/user/{{ item }}"
+    mode: '0644'
+  loop:
+    - restic-backup.service
+    - restic-backup.timer
+
+- name: check for backup credentials
+  ansible.builtin.stat:
+    path: "{{ user_home_dir }}/.config/restic/b2.env"
+  register: backup_credentials
+
+- name: schedule the nightly backup
+  ansible.builtin.systemd:
+    name: restic-backup.timer
+    scope: user
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: backup_credentials.stat.exists

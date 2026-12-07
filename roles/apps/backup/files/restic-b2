@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run restic against the Backblaze B2 repository, e.g. `restic-b2 snapshots`.
+set -euo pipefail
+set -a
+. "$HOME/.config/restic/b2.env"
+set +a
+exec restic "$@"

@@ -1,5 +1,0 @@
----
-- name: install displaylink
-  ansible.builtin.script: scripts/install_displaylink.sh
-  become: true
-

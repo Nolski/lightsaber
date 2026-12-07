@@ -1,0 +1,11 @@
+# Managed by lightsaber.
+[Unit]
+Description=Stop firmware dropping CPU power limit PL1 to 8 W (400 MHz throttling)
+
+[Service]
+Environment=PL1_MIN_UW={{ pl1_guard_min_watts | int * 1000000 }}
+ExecStart=/usr/local/bin/pl1-guard.sh
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

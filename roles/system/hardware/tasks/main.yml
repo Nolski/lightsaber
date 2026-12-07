@@ -1,0 +1,6 @@
+---
+- name: include NVIDIA graphics setup
+  ansible.builtin.include_tasks: nvidia.yml
+
+- name: include the CPU power-limit workaround
+  ansible.builtin.include_tasks: pl1-guard.yml

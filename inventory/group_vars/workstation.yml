@@ -1,0 +1,273 @@
+---
+# Settings for the workstation. Nothing private belongs in this file.
+# Private additions (names of personal apps, extra restore paths, rebuild
+# commands) live in ~/.config/lightsaber/private.yml, which comes back from
+# the backup and is loaded by the playbook when it exists.
+
+# The playbook runs as the person who will use the machine.
+target_user: "{{ ansible_user_id }}"
+target_group: "{{ ansible_user_id }}"
+target_user_name: "{{ ansible_user_gecos | default(ansible_user_id, true) }}"
+user_home_dir: "{{ ansible_env.HOME }}"
+
+workstation_hostname: sickle
+
+# True when the playbook is being rehearsed inside a container, where kernel
+# settings and the firewall cannot be changed.
+in_container: "{{ 'container' in (ansible_virtualization_tech_guest | default([])) }}"
+
+# --- packages -----------------------------------------------------------
+rpm_packages:
+  # base tools
+  - ansible
+  - bash-completion
+  - bat
+  - btop
+  - feh
+  - git
+  - inxi
+  - jq
+  - lshw
+  - ncdu
+  - pandoc
+  - pavucontrol
+  - pulseaudio-utils
+  - qpdf
+  - restic
+  - rpmconf
+  - sqlite
+  - strace
+  - the_silver_searcher
+  - unzip
+  - tmux
+  - v4l-utils
+  - vim-enhanced
+  - weasyprint
+  - wl-clipboard
+  # desktop
+  - inkscape
+  - kvantum
+  - mpv
+  - gifsicle
+  # fonts
+  - google-roboto-slab-fonts
+  - overpass-fonts
+  - overpass-mono-fonts
+  - powerline-fonts
+  - typetype-molot-fonts
+  # ranger and its preview helpers
+  - ranger
+  - atool
+  - chafa
+  - ffmpegthumbnailer
+  - highlight
+  - mediainfo
+  - odt2txt
+  - perl-Image-ExifTool
+  - w3m-img
+  # languages and build tools
+  - cargo
+  - gcc-c++
+  - golang
+  - java-25-openjdk-devel
+  - make
+  - maven
+  - nodejs
+  - nodejs-npm
+  - pipx
+  - python3-devel
+  - python3-flake8
+  - python3-pip
+  - python3.12
+  - ruff
+  - uv
+  # cloud and infrastructure
+  - android-tools
+  - awscli2
+  - azure-cli
+  - gh
+  - podman
+  - podman-compose
+  # audio/video capture and Qt bindings used by the recording tools
+  - kf6-kirigami
+  - kf6-kirigami-addons
+  - kf6-kirigami-devel
+  - libnotify
+  - libva-utils
+  - pipewire-utils
+  - python3-pyside6
+
+# Installed where the Fedora release still carries them, skipped where it
+# does not. Fedora 45 dropped .NET 8 and Java 21: .NET 8 is then installed for
+# the user by the toolchains role, and Java falls back to the release default.
+rpm_packages_optional:
+  - dotnet-sdk-8.0
+  - dotnet-sdk-10.0
+  - java-21-openjdk
+  - java-21-openjdk-devel
+  - python3.14
+
+# Installed after RPM Fusion is enabled.
+rpmfusion_packages:
+  - libavcodec-freeworld
+  - pipewire-codec-aptx
+  - unrar
+
+flatpak_apps:
+  - com.brave.Browser
+  - com.discordapp.Discord
+  - com.google.Chrome
+  - com.slack.Slack
+  - com.spotify.Client
+  - com.stremio.Stremio
+  - com.transmissionbt.Transmission
+  - md.obsidian.Obsidian
+  - org.audacityteam.Audacity
+  - org.chromium.Chromium
+  - org.kde.kdenlive
+  - org.mozilla.firefox
+  - org.mozilla.thunderbird_esr
+  - org.signal.Signal
+  - org.telegram.desktop
+  - us.zoom.Zoom
+
+# --- hardware -----------------------------------------------------------
+# The NVIDIA driver is installed only when an NVIDIA GPU is present.
+nvidia_dynamic_power_management: true
+# Hold the CPU power limit at this many watts on machines whose firmware
+# drops it (ThinkPad P14s Gen 2i). Installed only when the control file exists.
+pl1_guard_min_watts: 35
+
+# --- updates ------------------------------------------------------------
+automatic_updates: true
+upgrade_all_packages: true
+
+# --- toolchains installed for the user ----------------------------------
+npm_global_packages:
+  - corepack
+  - markdownlint-cli
+uv_tools:
+  - py-spy
+dotnet_global_tools:
+  - dotnet-ef
+# .NET SDK channels installed into ~/.dotnet with Microsoft's installer when
+# the Fedora release has no package for them.
+dotnet_user_sdk_channels:
+  - "8.0"
+install_bun: true
+install_claude_code: true
+
+vim_plugins:
+  - { name: vim-code-complete, repo: "https://github.com/mbbill/code_complete.git" }
+  - { name: vim-dockerfile, repo: "https://github.com/ekalinin/Dockerfile.vim.git" }
+  - { name: vim-syntastic, repo: "https://github.com/vim-syntastic/syntastic.git" }
+  - { name: vim-airline, repo: "https://github.com/vim-airline/vim-airline.git" }
+  - { name: vim-closetag, repo: "https://github.com/alvan/vim-closetag.git" }
+  - { name: vim-fugitive, repo: "https://github.com/tpope/vim-fugitive.git" }
+  - { name: vim-jinja, repo: "https://github.com/mitsuhiko/vim-jinja.git" }
+  - { name: vim-snippets, repo: "https://github.com/honza/vim-snippets.git" }
+  - { name: vim-surround, repo: "https://github.com/tpope/vim-surround.git" }
+
+# --- restore from the restic backup -------------------------------------
+# Off unless asked for: bootstrap.sh passes -e lightsaber_restore=true.
+lightsaber_restore: false
+restore_host: "{{ workstation_hostname }}"
+restore_snapshot: latest
+
+# Every non-hidden entry in the home directory is restored, except these.
+restore_skip_paths:
+  - go
+  - wkspc
+  - code/lightsaber
+
+# Hidden files and folders restored straight away.
+restore_direct_paths:
+  - .ssh
+  - .gnupg
+  - .aws
+  - .azure
+  - .android
+  - .docker/config.json
+  - .terraform.d
+  - .bash_history
+  - .viminfo
+  - .claude
+  - .claude.json
+  - .config/gh
+  - .config/lightsaber
+  - .config/systemd/user
+  - .config/autostart
+  - .config/ranger
+  - .config/btop
+  - .config/inkscape
+  - .config/libreoffice
+  - .local/share/applications
+  - .local/share/flatpak/overrides
+  - .local/share/fonts
+  - .local/share/ranger
+  - .local/share/playwright-mcp-patched
+  - .var/app
+  - .local/bin/terraform
+  - .local/bin/gitleaks
+  - .local/bin/trufflehog
+  - .local/bin/scorecard
+restore_direct_paths_private: []
+
+# Desktop settings. A running Plasma session rewrites these when it exits, so
+# they are staged and copied into place at the next boot, before login.
+restore_staged_paths:
+  - ".config/*rc"
+  - ".config/*.conf"
+  - ".config/*.ini"
+  - ".config/*.json"
+  - ".config/*.list"
+  - ".config/kdeglobals"
+  - ".config/kcmfonts"
+  - ".config/gtkrc-2.0"
+  - ".config/user-dirs.dirs"
+  - ".config/user-dirs.locale"
+  - .config/gtk-3.0
+  - .config/gtk-4.0
+  - .config/Kvantum
+  - .config/kdedefaults
+  - .config/kdeconnect
+  - .config/KDE
+  - .config/kde.org
+  - .config/xsettingsd
+  - .config/dconf
+  - .local/share/plasma
+  - .local/share/kwin
+  - .local/share/kscreen
+  - .local/share/konsole
+  - .local/share/color-schemes
+  - .local/share/aurorae
+  - .local/share/icons
+  - .local/share/wallpapers
+  - .local/share/kwalletd
+  - .local/share/kactivitymanagerd
+  - .local/share/knewstuff3
+  - .gtkrc-2.0
+  - .icons
+  - .themes
+  - .mozilla
+restore_staged_paths_private: []
+
+# Paths inside the newest ~/system-snapshot/system-*.tar.gz put back as root.
+restore_system_paths:
+  - etc/NetworkManager/system-connections
+  - var/lib/tailscale
+
+# Files that must be readable only by their owner after a restore.
+secret_files:
+  - .claude.json
+  - .config/restic/b2.env
+  - .config/restic/password
+  - .docker/config.json
+secret_files_private: []
+
+# Commands that recreate things the backup leaves out (virtual environments,
+# node_modules). Each runs in `path` unless `creates` already exists.
+rebuild: []
+
+# pip --user packages to reinstall, one requirement per line, if the file exists.
+pip_user_requirements: "{{ user_home_dir }}/.config/lightsaber/pip-user-requirements.txt"

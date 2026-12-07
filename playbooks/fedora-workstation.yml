@@ -1,28 +1,39 @@
 ---
-- name: set up Nolski's preferred Fedora Workstation configuration
+# Sets up a Fedora KDE workstation for the person running the playbook.
+# System roles escalate with sudo; everything else runs as the user, so
+# nothing in the home directory ends up owned by root.
+- name: set up the Fedora KDE workstation
   hosts: workstation
-  become: yes
+  become: false
 
-  vars:
-    ansible_python_interpreter: /usr/bin/python3
-    target_group: nolski
-    target_user: nolski
-    target_user_name: Mike Nolan
-    user_home_dir: /home/nolski
+  pre_tasks:
+    - name: check for private settings from the backup
+      ansible.builtin.stat:
+        path: "{{ ansible_env.HOME }}/.config/lightsaber/private.yml"
+      register: private_settings
+      tags: ['always']
+
+    - name: load private settings
+      ansible.builtin.include_vars:
+        file: "{{ ansible_env.HOME }}/.config/lightsaber/private.yml"
+      when: private_settings.stat.exists
+      tags: ['always']
 
   roles:
-    - { role: system/base, tags: ['base', 'system'] }
-    - { role: system/fedora-workstation, tags: ['fedora', 'system'] }
-    - { role: system/packaging-tools, tags: ['packaging-tools', 'system'] }
-    - { role: system/python, tags: ['python', 'system'] }
-    - { role: system/ruby, tags: ['ruby', 'system'] }
-    - { role: apps/bash, tags: ['bash', 'terminal', 'apps'] }
-    - { role: apps/dunst, tags: ['dunst', 'desktop', 'apps'] }
+    - { role: system/base, become: true, tags: ['base', 'system'] }
+    - { role: system/hardware, become: true, tags: ['hardware', 'system'] }
+    - { role: system/security, become: true, tags: ['security', 'system'] }
+    - { role: system/flatpak, become: true, tags: ['flatpak', 'system'] }
+    - { role: system/tailscale, become: true, tags: ['tailscale', 'system'] }
     - { role: apps/git, tags: ['git', 'terminal', 'apps'] }
     - { role: apps/npm, tags: ['npm', 'terminal', 'apps'] }
     - { role: apps/powerline-go, tags: ['powerline', 'terminal', 'apps'] }
-    - { role: apps/ssh, tags: ['ssh', 'terminal', 'apps'] }
     - { role: apps/tmux, tags: ['tmux', 'terminal', 'apps'] }
-    - { role: apps/tor, tags: ['tor', 'desktop', 'apps'] }
     - { role: apps/vim, tags: ['vim', 'terminal', 'apps'] }
-
+    - { role: apps/toolchains, tags: ['toolchains', 'apps'] }
+    - { role: apps/claude, tags: ['claude', 'apps'] }
+    # Shell startup files go in after the installers above, which append to them.
+    - { role: apps/bash, tags: ['bash', 'terminal', 'apps'] }
+    - { role: apps/backup, tags: ['backup', 'apps'] }
+    - { role: apps/restore, tags: ['restore'] }
+    - { role: apps/rebuild, tags: ['rebuild', 'apps'] }

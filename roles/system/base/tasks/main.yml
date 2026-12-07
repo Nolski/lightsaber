@@ -1,66 +1,61 @@
 ---
-- name: remove unused packages
-  package:
-    state: absent
-    name:
-      - cmus
-      - evolution
-      - evolution-ews
-      - evolution-help
-      - gnome-classic-session
-      - gnome-documents
-      - gnome-documents-libs
-      - gnome-system-monitor
-      - gobby05
-      - logwatch
-      - mediawriter
-      - mosh
-      - origin-clients
-      - planner
-      - powerline
-      - ntp
-      - tmux-powerline
-      - tomahawk
+- name: set the hostname
+  ansible.builtin.hostname:
+    name: "{{ workstation_hostname }}"
+    use: systemd
 
-- name: add target user
-  user:
-    name: "{{ target_user }}"
-    comment: "{{ target_user_name }}"
-    groups: wheel
-    append: yes
-    generate_ssh_key: yes
-    ssh_key_file: ".ssh/id_ed25519"
-    ssh_key_type: ed25519
+- name: keep two kernels and download packages in parallel
+  community.general.ini_file:
+    path: /etc/dnf/dnf.conf
+    section: main
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    no_extra_spaces: true
+    mode: '0644'
+  loop:
+    - { option: installonly_limit, value: "2" }
+    - { option: max_parallel_downloads, value: "10" }
 
-- name: create misc. workspace directories
-  file:
+- name: raise inotify limits for editors, bundlers and file watchers
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-inotify.conf
+    content: |
+      # Managed by lightsaber.
+      fs.inotify.max_user_watches=524288
+      fs.inotify.max_user_instances=1024
+    owner: root
+    group: root
+    mode: '0644'
+  register: inotify_conf
+
+- name: apply sysctl settings
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/99-inotify.conf
+  when:
+    - inotify_conf.changed
+    - not (in_container | bool)
+  changed_when: true
+
+- name: include repository setup
+  ansible.builtin.include_tasks: repos.yml
+
+- name: include package installation
+  ansible.builtin.include_tasks: packages.yml
+
+- name: create workspace directories
+  become: false
+  ansible.builtin.file:
     state: directory
     path: "{{ user_home_dir }}/{{ item }}"
-    group: "{{ target_group }}"
-    owner: "{{ target_user }}"
-    mode: 0700
-    seuser: system_u
+    mode: '0755'
   loop:
-    - .ansible/tmp
-    - git
-    - wkspc
+    - code
+    - wkspc/bin
+    - .local/bin
 
-- name: clone dotfile repository from GitHub
-  become: yes
-  become_user: "{{ target_user }}"
-  git:
-    repo: "git@github.com:nolski/lightsaber.git"
-    dest: "{{ user_home_dir }}/git/swiss-army"
-    accept_hostkey: yes
-    update: no
-    version: HEAD
-  ignore_errors: yes
-
-- name: download /etc/hosts file from someonewhocares.org
-  get_url:
-    url: https://someonewhocares.org/hosts/zero/hosts
-    dest: /etc/hosts
-    force: yes
-    mode: 0644
-    setype: net_conf_t
-    seuser: system_u
+- name: link the lightsaber command into the PATH
+  become: false
+  ansible.builtin.file:
+    state: link
+    src: "{{ playbook_dir | dirname }}/scripts/lightsaber-cli.py"
+    dest: "{{ user_home_dir }}/wkspc/bin/lightsaber"
+    force: true

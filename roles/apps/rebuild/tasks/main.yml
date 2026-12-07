@@ -1,0 +1,23 @@
+---
+# The backup leaves out virtual environments and node_modules, because they
+# can be recreated. The `rebuild` list (normally in the private settings)
+# says how: each command runs in its folder unless `creates` already exists.
+
+- name: recreate environments the backup leaves out
+  ansible.builtin.shell: "{{ item.cmd }}"
+  args:
+    chdir: "{{ user_home_dir }}/{{ item.path }}"
+    creates: "{{ user_home_dir }}/{{ item.path }}/{{ item.creates }}"
+    executable: /bin/bash
+  environment:
+    PATH: "{{ user_home_dir }}/.local/bin:{{ user_home_dir }}/.bun/bin:{{ ansible_env.PATH }}"
+  loop: "{{ rebuild }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: rebuild_results
+  ignore_errors: true
+
+- name: list anything that could not be rebuilt
+  ansible.builtin.debug:
+    msg: "Could not rebuild: {{ rebuild_results.results | selectattr('failed', 'defined') | selectattr('failed') | map(attribute='item.path') | list }}"
+  when: rebuild_results.results | selectattr('failed', 'defined') | selectattr('failed') | list | length > 0

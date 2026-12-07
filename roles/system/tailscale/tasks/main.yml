@@ -1,0 +1,32 @@
+---
+- name: install tailscale
+  ansible.builtin.dnf:
+    name: tailscale
+    state: present
+
+- name: run the tailscale daemon
+  ansible.builtin.systemd:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: let the user manage tailscale without sudo
+  ansible.builtin.command: tailscale set --operator={{ target_user }}
+  changed_when: false
+
+- name: check whether this machine is signed in to the tailnet
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+
+# The restore role puts the old device identity back, which signs the machine
+# in without a prompt. An auth key in the private settings is the fallback.
+- name: sign in with an auth key when one is provided
+  ansible.builtin.command: tailscale up --auth-key={{ tailscale_auth_key }}
+  when:
+    - tailscale_auth_key is defined
+    - (tailscale_status.stdout | default('{}') | from_json).BackendState | default('') != 'Running'
+    - not (lightsaber_restore | bool)
+  no_log: true
+  changed_when: true

@@ -1,0 +1,14 @@
+# Managed by lightsaber.
+[Unit]
+Description=Apply settings restored by lightsaber before the desktop starts
+ConditionPathIsDirectory={{ user_home_dir }}/.local/state/lightsaber/staged
+RequiresMountsFor={{ user_home_dir }}
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+User={{ target_user }}
+ExecStart=/usr/local/libexec/lightsaber-apply-staged
+
+[Install]
+WantedBy=multi-user.target

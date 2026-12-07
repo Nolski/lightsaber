@@ -1,9 +1,0 @@
----
-hostnames:
-  desktop: ff.nolski.rocks
-  laptop: fossbook.nolski.rocks
-fedora_version: 35
-
-xrandr_params:
-  primary_output: HDMI-2
-  secondary_output: VGA-1

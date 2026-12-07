@@ -261,32 +261,10 @@ def run_ansible_playbook(playbook: str, tags: Optional[List[str]] = None,
                         check_mode: bool = False, verbose: int = 0,
                         limit: Optional[str] = None, ask_become_pass: bool = True):
     """Run an Ansible playbook with specified options"""
-    # #region agent log
-    log_path = '/home/nolski/code/lightsaber/.cursor/debug.log'
-    os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    with open(log_path, 'a') as f:
-        import time
-        f.write(json.dumps({
-            'location': 'lightsaber-cli.py:131',
-            'message': 'run_ansible_playbook called',
-            'data': {
-                'playbook': playbook,
-                'check_mode': check_mode,
-                'ask_become_pass': ask_become_pass,
-                'tags': tags,
-                'verbose': verbose
-            },
-            'timestamp': int(time.time() * 1000),
-            'sessionId': 'debug-session',
-            'runId': 'run1',
-            'hypothesisId': 'A'
-        }) + '\n')
-    # #endregion
     
     cmd = ['ansible-playbook', '-i', str(INVENTORY_FILE)]
     
-    # Always use privilege escalation (become)
-    cmd.append('--become')
+    # The playbook decides which roles escalate; only the sudo password is asked for here.
     
     if ask_become_pass:
         cmd.append('--ask-become-pass')
@@ -305,26 +283,6 @@ def run_ansible_playbook(playbook: str, tags: Optional[List[str]] = None,
     
     cmd.append(playbook)
     
-    # #region agent log
-    log_path = '/home/nolski/code/lightsaber/.cursor/debug.log'
-    os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    with open(log_path, 'a') as f:
-        import time
-        f.write(json.dumps({
-            'location': 'lightsaber-cli.py:157',
-            'message': 'Command built',
-            'data': {
-                'cmd': ' '.join(cmd),
-                'has_become': '--become' in cmd,
-                'has_ask_become_pass': '--ask-become-pass' in cmd,
-                'has_check': '--check' in cmd
-            },
-            'timestamp': int(time.time() * 1000),
-            'sessionId': 'debug-session',
-            'runId': 'run1',
-            'hypothesisId': 'A'
-        }) + '\n')
-    # #endregion
     
     print_info(f"Running: {' '.join(cmd)}")
     print()
@@ -466,26 +424,6 @@ def interactive_mode():
                 ask_pass = input(f"{Colors.WARNING}Ask for sudo password? [Y/n]: {Colors.ENDC}").strip().lower()
                 ask_become = ask_pass != 'n'
                 
-                # #region agent log
-                log_path = '/home/nolski/code/lightsaber/.cursor/debug.log'
-                os.makedirs(os.path.dirname(log_path), exist_ok=True)
-                with open(log_path, 'a') as f:
-                    import time
-                    f.write(json.dumps({
-                        'location': 'lightsaber-cli.py:292',
-                        'message': 'check_mode menu option calling run_ansible_playbook',
-                        'data': {
-                            'playbook': pb_path,
-                            'ask_become_pass': ask_become,
-                            'check_mode': True,
-                            'user_input': ask_pass
-                        },
-                        'timestamp': int(time.time() * 1000),
-                        'sessionId': 'debug-session',
-                        'runId': 'run1',
-                        'hypothesisId': 'A'
-                    }) + '\n')
-                # #endregion
                 
                 success = run_ansible_playbook(pb_path, check_mode=True, verbose=1, ask_become_pass=ask_become)
                 
@@ -504,7 +442,7 @@ def main():
 Examples:
   %(prog)s                    # Interactive mode
   %(prog)s --playbook fedora-workstation.yml --check
-  %(prog)s --playbook fedora-workstation.yml --tags powerline,cursor
+  %(prog)s --playbook fedora-workstation.yml --tags powerline,vim
         """
     )
     

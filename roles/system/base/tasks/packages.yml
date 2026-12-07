@@ -1,0 +1,41 @@
+---
+- name: bring every installed package up to date
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+  when: upgrade_all_packages | bool
+
+- name: install packages
+  ansible.builtin.dnf:
+    name: "{{ rpm_packages }}"
+    state: present
+
+- name: install packages that only some Fedora releases carry
+  ansible.builtin.command: dnf install -y --skip-unavailable {{ rpm_packages_optional | join(' ') }}
+  register: optional_packages
+  changed_when: "'Nothing to do' not in optional_packages.stdout"
+
+- name: check which ffmpeg is installed
+  ansible.builtin.command: rpm -q ffmpeg
+  register: full_ffmpeg
+  changed_when: false
+  failed_when: false
+
+- name: replace the cut-down ffmpeg with the full one from RPM Fusion
+  ansible.builtin.command: dnf -y swap ffmpeg-free ffmpeg --allowerasing
+  when: full_ffmpeg.rc != 0
+  changed_when: true
+
+- name: install RPM Fusion codec packages
+  ansible.builtin.dnf:
+    name: "{{ rpmfusion_packages }}"
+    state: present
+
+- name: install the multimedia group
+  ansible.builtin.dnf:
+    name: "@multimedia"
+    state: present
+    allowerasing: true
+    install_weak_deps: false
+    exclude: PackageKit-gstreamer-plugin

@@ -1,0 +1,46 @@
+# restic excludes: caches and things a package manager can re-download.
+# Everything else under {{ user_home_dir }} is backed up.
+
+# Tool caches
+{{ user_home_dir }}/.cache
+{{ user_home_dir }}/.npm
+{{ user_home_dir }}/.bun/install
+{{ user_home_dir }}/.cargo/registry
+{{ user_home_dir }}/.cargo/git
+{{ user_home_dir }}/go/pkg
+{{ user_home_dir }}/wkspc/go/pkg
+{{ user_home_dir }}/.m2/repository
+{{ user_home_dir }}/.nuget/packages
+{{ user_home_dir }}/.local/share/uv
+{{ user_home_dir }}/.local/share/Trash
+
+# Re-installable program files
+{{ user_home_dir }}/.local/share/claude/versions
+
+# Flatpak and browser caches (profiles themselves are kept)
+{{ user_home_dir }}/.var/app/*/cache
+{{ user_home_dir }}/.var/app/**/Cache
+{{ user_home_dir }}/.var/app/**/Code Cache
+{{ user_home_dir }}/.var/app/**/GPUCache
+{{ user_home_dir }}/.var/app/**/CacheStorage
+{{ user_home_dir }}/.chromium-mcp/**/Cache
+{{ user_home_dir }}/.chromium-mcp/**/Code Cache
+{{ user_home_dir }}/.chromium-mcp/**/GPUCache
+{{ user_home_dir }}/.chromium-mcp/**/CacheStorage
+{{ user_home_dir }}/.mozilla/**/cache2
+
+# Project dependencies and build output, anywhere
+node_modules
+.venv
+venv
+__pycache__
+*.pyc
+.terraform
+.next
+
+# Rootless podman image layers: re-pullable, and partly unreadable to the user
+# (which makes restic exit with an error). Named volumes are still backed up.
+{{ user_home_dir }}/.local/share/containers/storage/overlay
+{{ user_home_dir }}/.local/share/containers/storage/overlay-images
+{{ user_home_dir }}/.local/share/containers/storage/overlay-layers
+{{ user_home_dir }}/.local/share/containers/cache

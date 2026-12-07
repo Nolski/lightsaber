@@ -1,0 +1,10 @@
+---
+# Claude Code itself. Its settings, skills, hooks and MCP configuration are
+# private and come back from the backup (~/.claude, ~/.claude.json).
+- name: install Claude Code with the native installer
+  ansible.builtin.shell: set -o pipefail && curl -fsSL https://claude.ai/install.sh | bash
+  args:
+    executable: /bin/bash
+    creates: "{{ user_home_dir }}/.local/bin/claude"
+  when: install_claude_code | bool
+  ignore_errors: true

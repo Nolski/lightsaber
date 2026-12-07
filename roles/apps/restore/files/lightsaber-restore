@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Restore parts of the home directory from the restic backup.
+
+Reads a JSON plan and runs `restic restore` with one --include per path.
+
+restic cannot combine --include with --exclude, so "everything except X" is
+done by listing the snapshot and including the siblings of X instead.
+
+Modes:
+  direct  restore straight into the home directory
+  staged  restore into a staging folder; a boot-time service copies it into
+          place before login, because a running desktop would overwrite it
+
+Plan keys: home, host, snapshot, restic (command to run), stage_dir,
+top_level (bool), skip (list), direct (list), staged (list).
+Paths in the lists are relative to home. Entries in `staged` and `direct`
+may use restic's glob patterns; names read from the snapshot are escaped.
+"""
+import argparse
+import json
+import subprocess
+import sys
+
+GLOB_CHARS = "\\*?["
+
+
+def escape(name):
+    """Escape restic glob characters in a literal file name."""
+    return "".join("\\" + c if c in GLOB_CHARS else c for c in name)
+
+
+def snapshot_args(plan):
+    return [plan.get("snapshot", "latest"), "--host", plan["host"], "--path", plan["home"]]
+
+
+def list_children(plan, directory):
+    """Names of the entries directly inside `directory` in the snapshot."""
+    cmd = [plan["restic"], "ls", *snapshot_args(plan), "--json", directory]
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    prefix = directory.rstrip("/") + "/"
+    names = []
+    for line in out.splitlines():
+        try:
+            node = json.loads(line)
+        except ValueError:
+            continue
+        path = node.get("path", "")
+        if node.get("struct_type") == "node" and path.startswith(prefix):
+            rest = path[len(prefix):]
+            if rest and "/" not in rest:
+                names.append(rest)
+    return names
+
+
+def includes_except(plan, directory, skips, hidden=True):
+    """Children of `directory`, leaving out `skips` (paths relative to it)."""
+    result = []
+    for name in list_children(plan, directory):
+        if not hidden and name.startswith("."):
+            continue
+        if name in skips:
+            continue
+        nested = [s[len(name) + 1:] for s in skips if s.startswith(name + "/")]
+        if nested:
+            result += includes_except(plan, f"{directory}/{name}", nested)
+        else:
+            result.append(f"{escape(directory)}/{escape(name)}")
+    return result
+
+
+def build_includes(plan, mode):
+    home = plan["home"].rstrip("/")
+    if mode == "staged":
+        return [f"{home}/{p}" for p in plan.get("staged", [])]
+    includes = []
+    if plan.get("top_level", True):
+        includes += includes_except(plan, home, plan.get("skip", []), hidden=False)
+    includes += [f"{home}/{p}" for p in plan.get("direct", [])]
+    return includes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--plan", required=True, help="JSON plan file")
+    parser.add_argument("--mode", required=True, choices=["direct", "staged"])
+    parser.add_argument("--target", help="override where files are written")
+    parser.add_argument("--dry-run", action="store_true", help="show what would be restored, write nothing")
+    parser.add_argument("--list", action="store_true", help="print the include list and stop")
+    args = parser.parse_args()
+
+    with open(args.plan) as handle:
+        plan = json.load(handle)
+
+    includes = build_includes(plan, args.mode)
+    if not includes:
+        print("nothing to restore")
+        return 0
+    if args.list:
+        print("\n".join(includes))
+        return 0
+
+    target = args.target or ("/" if args.mode == "direct" else plan["stage_dir"])
+    cmd = [plan["restic"], "restore", *snapshot_args(plan), "--target", target]
+    for path in includes:
+        cmd += ["--include", path]
+    if args.dry_run:
+        cmd.append("--dry-run")
+    print(f"{args.mode}: restoring {len(includes)} paths to {target}" + (" (dry run)" if args.dry_run else ""), flush=True)
+    return subprocess.run(cmd).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,101 +2,108 @@
 
 [![License: BSD 3-Clause License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
 
-Lightsaber has been adopted by Justin Flory's [Swiss Army Toolkit](https://gitlab.com/jwflory/swiss-army/). It's an ansible-driven configuration management for maintaining a preferred environment (base system and app configurations)
+# Lightsaber
 
+Lightsaber rebuilds my Fedora KDE laptop from a fresh install with one command.
+It is a set of Ansible roles plus a bootstrap script, and it works together
+with an encrypted [restic](https://restic.net) backup:
 
+- **Lightsaber** installs software and puts configuration in place.
+- **The backup** brings back data, private settings and secrets.
 
-## About
+Nothing private is kept in this repository. It started as a fork of Justin
+Flory's [Swiss Army Toolkit](https://gitlab.com/jwflory/swiss-army/).
 
-Lightsaber's purpose is to manage the setup of my preferred operational environment. Like any lightsaber, it is tailor made to my exact preferences but hopefully serves as a guide or template for others to use. Some of the primary additions on top of jwflory's setup are the addition of `swaywm` and integration of theming.
+## Rebuilding the machine
 
-Lightsaber is a set of Ansible playbooks and roles.
-Roles are split into two categories:
+1. Install Fedora KDE. Use the same username and login password as before;
+   the password unlocks the restored KDE Wallet, which browser logins depend on.
+2. Open 1Password on the web and copy the backup bundle.
+3. Run:
 
-* `system`: base system configuration (e.g. package installation)
-* `apps`: specific app installation and configuration (e.g. dotfile management)
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/Nolski/lightsaber/master/bootstrap.sh | bash
+   ```
 
-For a fully automated setup, two environments are supported: **Fedora** and **CentOS/RHEL**.
+4. Paste the bundle and type your login password when asked.
+5. Reboot when it finishes. Desktop settings are applied during that start-up.
 
+Still done by hand afterwards: unlocking the 1Password extension, anything
+that pairs with a phone, and any website that asks you to sign in again.
 
-## Interactive CLI
-
-Lightsaber includes an interactive command-line utility (`lightsaber-cli.py`) that provides an easy way to run Ansible playbooks and roles with a menu-driven interface. The CLI features an animated yellow ASCII lightsaber that activates when you enter interactive mode!
-
-### Installation
-
-The CLI is available as a symlink in `~/wkspc/bin/lightsaber` (if that directory is in your PATH). If not already set up, you can create the symlink:
+## Before wiping the old install
 
 ```bash
-mkdir -p ~/wkspc/bin
-ln -sf /path/to/lightsaber/scripts/lightsaber-cli.py ~/wkspc/bin/lightsaber
-chmod +x ~/wkspc/bin/lightsaber
+sickle-final-backup
 ```
 
-### Usage
+This stops the browsers and the services listed in
+`~/.config/lightsaber/stop-before-backup`, archives the system settings that
+live outside the home directory, takes a final backup and verifies it. Do not
+wipe unless it ends with `FINAL BACKUP OK`.
 
-**Interactive Mode (Menu-Driven):**
+The backup bundle is made with `restic-bundle-to-clipboard`. It holds the
+repository address, the storage key and the repository password as one line.
 
-Simply run `lightsaber` without arguments to enter interactive mode:
+## What comes from where
+
+| | Source |
+|---|---|
+| Packages, RPM Fusion, codecs, NVIDIA driver, flatpaks | `system/base`, `system/hardware`, `system/flatpak` |
+| Firewall, automatic updates | `system/security` |
+| Tailscale | `system/tailscale`; the device identity is restored from the system archive |
+| Shell, git, tmux, vim and npm configuration | `apps/bash`, `apps/git`, `apps/tmux`, `apps/vim`, `apps/npm` |
+| Language tools in the home directory | `apps/toolchains` |
+| Claude Code | `apps/claude`; its settings and skills come from the backup |
+| Nightly backup timer and helper commands | `apps/backup` |
+| Projects, documents, vaults, app data, browser profiles, SSH keys | the backup, through `apps/restore` |
+| KDE settings and the KDE Wallet | the backup, staged and applied at the next boot |
+| Wi-Fi profiles | the system archive in `~/system-snapshot`, through `apps/restore` |
+| Virtual environments and `node_modules` | recreated by `apps/rebuild` |
+
+Shared settings are in `inventory/group_vars/workstation.yml`.
+
+## Private settings
+
+`~/.config/lightsaber/private.yml` is loaded when it exists. It lives only in
+the backup and can set:
+
+| Variable | Purpose |
+|---|---|
+| `restore_direct_paths_private` | extra hidden paths to restore |
+| `restore_staged_paths_private` | extra paths to apply at the next boot |
+| `restore_skip_paths_private` | top-level entries in the home directory to leave out |
+| `secret_files_private` | files to make owner-only after the restore |
+| `rebuild` | commands that recreate environments the backup leaves out |
+| `tailscale_auth_key` | fallback if the restored Tailscale identity is rejected |
+
+`~/.config/lightsaber/pip-user-requirements.txt`, when present, is reinstalled
+with `pip install --user`.
+
+## Running the playbook on its own
 
 ```bash
-lightsaber
+ansible-playbook playbooks/fedora-workstation.yml --ask-become-pass
+ansible-playbook playbooks/fedora-workstation.yml --ask-become-pass --tags toolchains
 ```
 
-This will display an animated lightsaber turning on, followed by an interactive menu where you can:
+The restore role does nothing unless `-e lightsaber_restore=true` is passed,
+and it runs only once per install; it leaves a marker at
+`~/.local/state/lightsaber/restored`.
 
-- Run a playbook
-- Run specific tags
-- Perform a dry run (check mode)
-- List available playbooks
-- List available tags for a playbook
+### Interactive CLI
 
-**Non-Interactive Mode (Command-Line Arguments):**
-
-You can also use the CLI with command-line arguments:
+`scripts/lightsaber-cli.py` wraps the same commands in a menu. The base role
+links it to `~/wkspc/bin/lightsaber`.
 
 ```bash
-# List available playbooks
+lightsaber                      # interactive menu
 lightsaber --list-playbooks
-
-# List tags for a playbook
 lightsaber --list-tags playbooks/fedora-workstation.yml
-
-# Run a playbook with specific tags
-lightsaber --playbook playbooks/fedora-workstation.yml --tags powerline,cursor
-
-# Run in check mode (dry run)
+lightsaber --playbook playbooks/fedora-workstation.yml --tags powerline,vim
 lightsaber --playbook playbooks/fedora-workstation.yml --check
-
-# Run with verbose output
-lightsaber --playbook playbooks/fedora-workstation.yml -vv
-
-# Get help
-lightsaber --help
 ```
 
-### Features
+## License
 
-- **Animated ASCII Lightsaber**: Enjoy a yellow ASCII lightsaber animation when entering interactive mode
-- **Menu-Driven Interface**: Easy-to-use menu system for selecting playbooks and tags
-- **Tag Support**: Run specific Ansible tags to target specific configurations
-- **Dry Run Mode**: Test changes before applying them with check mode
-- **Verbose Output**: Multiple verbosity levels for debugging (`-v`, `-vv`, `-vvv`, `-vvvv`)
-- **Automatic BECOME**: All playbooks are run with privilege escalation enabled
-
-
-## How to use
-
-See [`docs/how-to-use.adoc`](https://github.com/nolski/lightsaber/blob/master/docs/how-to-use.adoc "How to use jwflory/swiss-army").
-
-
-## Reusing and remixing swiss-army?
-
-This repository is licensed under the [BSD 3-Clause License](https://choosealicense.com/licenses/bsd-3-clause/ "BSD 3-Clause “New” or “Revised” License").
-Reuse anything you want in your own configurations.
-
-From @jwflory
-> If you publish your remixed work on GitHub, drop a link back here in your README please. :memo:
-> And you can say :wave: to me in your git commit.
-> Tag me!
-> `@jwflory`
+BSD 3-Clause. See `LICENSE.txt`.

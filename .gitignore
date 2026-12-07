@@ -205,3 +205,6 @@ tags
 [._]*.un~
 .cursor/
 __pycache__
+
+# Playwright MCP console logs
+.playwright-mcp/

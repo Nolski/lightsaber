@@ -1,0 +1,77 @@
+---
+# Language tools that live in the home directory. The compilers and runtimes
+# themselves come from Fedora packages (see rpm_packages).
+# Third-party installers are allowed to fail without stopping the run; the
+# failures are listed at the end.
+
+- name: install global npm packages
+  community.general.npm:
+    name: "{{ item }}"
+    global: true
+    state: present
+  loop: "{{ npm_global_packages }}"
+  environment:
+    npm_config_prefix: "{{ user_home_dir }}/.local"
+  register: npm_globals
+  ignore_errors: true
+
+- name: enable the yarn and pnpm shims
+  ansible.builtin.command: "{{ user_home_dir }}/.local/bin/corepack enable --install-directory {{ user_home_dir }}/.local/bin"
+  args:
+    creates: "{{ user_home_dir }}/.local/bin/pnpm"
+  when: "'corepack' in npm_global_packages"
+  ignore_errors: true
+
+- name: install bun
+  ansible.builtin.shell: set -o pipefail && curl -fsSL https://bun.sh/install | bash
+  args:
+    executable: /bin/bash
+    creates: "{{ user_home_dir }}/.bun/bin/bun"
+  when: install_bun | bool
+  register: bun_install
+  ignore_errors: true
+
+- name: install uv tools
+  ansible.builtin.command: uv tool install {{ item }}
+  args:
+    creates: "{{ user_home_dir }}/.local/bin/{{ item }}"
+  loop: "{{ uv_tools }}"
+  ignore_errors: true
+
+- name: check which .NET SDKs are installed
+  ansible.builtin.shell: (dotnet --list-sdks; {{ user_home_dir }}/.dotnet/dotnet --list-sdks) 2>/dev/null || true
+  register: dotnet_sdks
+  changed_when: false
+
+- name: install .NET SDKs the Fedora release does not package
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    curl -fsSL https://dot.net/v1/dotnet-install.sh |
+    bash -s -- --channel {{ item }} --install-dir {{ user_home_dir }}/.dotnet
+  args:
+    executable: /bin/bash
+  loop: "{{ dotnet_user_sdk_channels }}"
+  when: dotnet_sdks.stdout is not search('(^|\n)' ~ (item | regex_escape) ~ '\.')
+  ignore_errors: true
+
+- name: install .NET global tools
+  ansible.builtin.command: dotnet tool install --global {{ item }}
+  args:
+    creates: "{{ user_home_dir }}/.dotnet/tools/{{ item }}"
+  environment:
+    PATH: "{{ ansible_env.PATH }}:{{ user_home_dir }}/.dotnet"
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  loop: "{{ dotnet_global_tools }}"
+  ignore_errors: true
+
+- name: check for a list of pip --user packages
+  ansible.builtin.stat:
+    path: "{{ pip_user_requirements }}"
+  register: pip_user_list
+
+- name: reinstall pip --user packages
+  ansible.builtin.command: python3 -m pip install --user --requirement {{ pip_user_requirements }}
+  when: pip_user_list.stat.exists
+  register: pip_user_install
+  changed_when: "'Successfully installed' in pip_user_install.stdout"
+  ignore_errors: true
